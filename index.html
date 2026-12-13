@@ -1,1 +1,172 @@
 
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nomenclator Rapid</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:Arial,sans-serif;background:#101827;color:white;margin:0;padding:20px}
+main{max-width:600px;margin:auto}
+h1{font-size:27px}
+label{display:block;margin-top:16px;color:#cbd5e1}
+input,button{width:100%;padding:16px;margin:6px 0;border-radius:12px;border:0;font-size:18px}
+input{background:#fff;color:#111}
+button{background:#2563eb;color:white;font-weight:bold}
+.save{background:#16a34a}
+.secondary{background:#334155}
+article{background:#1e293b;padding:16px;border-radius:12px;margin:10px 0}
+small{color:#cbd5e1}
+#status{min-height:25px;color:#facc15}
+</style>
+</head>
+<body>
+<main>
+<h1>Nomenclator Rapid</h1>
+<p id="count">0 produse</p>
+
+<label>Cod de bare</label>
+<input id="cod" autocomplete="off" placeholder="Scanează produsul">
+
+<label>Denumire produs</label>
+<input id="nume" placeholder="Dictează sau tastează">
+
+<label>Preț de vânzare (lei)</label>
+<input id="pret" inputmode="decimal" placeholder="0,00">
+
+<button onclick="voce()">🎙 Dictează denumire și preț</button>
+<button class="save" onclick="salveaza()">Salvează produsul</button>
+<button class="secondary" onclick="nou()">Produs nou</button>
+<p id="status" role="status"></p>
+
+<button onclick="exporta()">Export CSV pentru Excel</button>
+
+<h2>Produse salvate</h2>
+<input id="cauta" placeholder="Caută produs..." oninput="afiseaza()">
+<div id="lista"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let produse=JSON.parse(localStorage.getItem('nomenclatorV1')||'[]');
+
+function mesaj(t){
+ $('status').textContent=t;
+}
+function verifica(){
+ const p=produse.find(x=>x.cod===$('cod').value.trim());
+ if(p){
+  $('nume').value=p.nume;
+  $('pret').value=p.pret.replace('.',',');
+  mesaj('Produs existent. Poți modifica datele.');
+ }else{
+  $('nume').value='';
+  $('pret').value='';
+  mesaj('Produs nou');
+ }
+ $('nume').focus();
+}
+$('cod').addEventListener('keydown',e=>{
+ if(e.key==='Enter'){
+  e.preventDefault();
+  verifica();
+ }
+});
+$('pret').addEventListener('keydown',e=>{
+ if(e.key==='Enter')salveaza();
+});
+function nou(){
+ $('cod').value='';
+ $('nume').value='';
+ $('pret').value='';
+ $('cod').focus();
+}
+function salveaza(){
+ const cod=$('cod').value.trim();
+ const nume=$('nume').value.trim();
+ const text=$('pret').value.trim().replace(',','.');
+ const pret=Number(text);
+ if(!cod||!nume||!text||!Number.isFinite(pret)||pret<0){
+  mesaj('Completează corect toate câmpurile.');
+  return;
+ }
+ const p={cod,nume,pret:pret.toFixed(2)};
+ const i=produse.findIndex(x=>x.cod===cod);
+ const lista=produse.slice();
+ if(i>=0){
+  if(!confirm('Actualizezi produsul existent?'))return;
+  lista[i]=p;
+ }else lista.push(p);
+ try{
+  localStorage.setItem('nomenclatorV1',JSON.stringify(lista));
+ }catch(e){
+  mesaj('Eroare de salvare. Verifică spațiul disponibil.');
+  return;
+ }
+ produse=lista;
+ afiseaza();
+ nou();
+ mesaj('Salvat: '+nume+' — '+p.pret+' lei');
+}
+function afiseaza(){
+ $('count').textContent=produse.length+' produse unice';
+ $('lista').replaceChildren();
+ const q=$('cauta').value.toLowerCase();
+ produse.filter(p=>(p.cod+' '+p.nume).toLowerCase().includes(q))
+ .slice().reverse().forEach(p=>{
+  const a=document.createElement('article');
+  const b=document.createElement('strong');
+  b.textContent=p.nume+' — '+p.pret.replace('.',',')+' lei';
+  const s=document.createElement('small');
+  s.textContent=p.cod;
+  a.append(b,document.createElement('br'),s);
+  a.onclick=()=>{
+   $('cod').value=p.cod;
+   verifica();
+   window.scrollTo(0,0);
+  };
+  $('lista').append(a);
+ });
+}
+function voce(){
+ const R=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!R){
+  $('nume').focus();
+  mesaj('Folosește microfonul tastaturii iPhone.');
+  return;
+ }
+ const r=new R();
+ r.lang='ro-RO';
+ r.onresult=e=>{
+  const t=e.results[0][0].transcript.trim();
+  const m=t.match(/^(.*?)\s+(\d+(?:[.,]\d+)?)\s*(?:lei|ron)(?:\s+(\d{1,2})(?:\s+de)?(?:\s+bani)?)?[.!]?$/i);
+  if(m){
+   $('nume').value=m[1];
+   $('pret').value=m[2];
+   if(m[3])$('pret').value=(Number(m[2].replace(',','.'))+Number(m[3])/100).toFixed(2);
+   mesaj('Verifică denumirea și prețul.');
+  }else{
+   $('nume').value=t;
+   $('pret').focus();
+   mesaj('Verifică denumirea și introdu prețul.');
+  }
+ };
+ r.onerror=()=>mesaj('Dictare indisponibilă. Folosește tastatura.');
+ try{r.start()}catch(e){mesaj('Microfon indisponibil.')}
+}
+function exporta(){
+ const esc=v=>'"'+String(v).replace(/"/g,'""')+'"';
+ const randuri=produse.map(p=>[p.cod,p.nume,p.pret.replace('.',',')].map(esc).join(';'));
+ const csv='\uFEFFCod de bare;Denumire;Pret\r\n'+randuri.join('\r\n');
+ const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+ const a=document.createElement('a');
+ a.href=url;
+ a.download='Nomenclator.csv';
+ a.click();
+ setTimeout(()=>URL.revokeObjectURL(url),5000);
+}
+afiseaza();
+</script>
+</body>
+</html>
+
